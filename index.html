@@ -3,304 +3,169 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Rose in Code</title>
+  <title>U + ME = ♥</title>
   <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: 100%;
       height: 100%;
-      background: #06060a;
+      background: #050507;
       overflow: hidden;
-      font-family: Georgia, "Times New Roman", serif;
-      user-select: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
     canvas {
       display: block;
       width: 100vw;
       height: 100vh;
     }
-    .title {
-      position: fixed;
-      top: 4%;
-      left: 5%;
-      color: rgba(240, 210, 225, 0.8);
-      font-style: italic;
-      font-size: clamp(18px, 2.5vw, 28px);
-      letter-spacing: 0.5px;
-      pointer-events: none;
-    }
-    .caption {
-      position: fixed;
-      bottom: 6%;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 90%;
-      text-align: center;
-      color: rgba(235, 225, 230, 0.92);
-      font-size: clamp(22px, 3vw, 32px);
-      letter-spacing: 1px;
-      text-shadow: 0 0 14px rgba(255, 60, 130, 0.45);
-      pointer-events: none;
-    }
   </style>
 </head>
 <body>
-  <div class="title">Rose in Python</div>
   <canvas id="scene"></canvas>
-  <div class="caption" id="caption">I love you</div>
-
   <script>
     const canvas = document.getElementById("scene");
     const ctx = canvas.getContext("2d");
 
-    let W = (canvas.width = window.innerWidth);
-    let H = (canvas.height = window.innerHeight);
-
-    window.addEventListener("resize", () => {
-      W = canvas.width = window.innerWidth;
-      H = canvas.height = window.innerHeight;
-    });
-
-    const FOV = 760;
-    const CAM_Z = 5.4;
-
-    const WORDS = [
-      "love", "bloom", "import love", "dream", "pixel",
-      "pulse", "heart", "hope", "tide", "soulful", "petals"
-    ];
-    const SYMBOLS = ["<3", "{ }", "()", "01", "[]", "*"];
-
-    const ROSE_CORE = [255, 70, 145];
-    const ROSE_MID  = [238, 32, 108];
-    const ROSE_EDGE = [175, 12, 68];
-    const STEM_COLOR = [38, 158, 86];
-    const LEAF_COLOR = [56, 194, 104];
-
-    let seed = 42;
-    function rand() {
-      seed = (seed * 1664525 + 1013904223) % 4294967296;
-      return seed / 4294967296;
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = window.innerWidth * dpr;
+      canvas.height = window.innerHeight * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
-    function randRange(min, max) {
-      return min + rand() * (max - min);
-    }
-    function randNormal(std) {
-      const u1 = Math.max(1e-6, rand());
-      const u2 = rand();
-      return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2) * std;
-    }
+    resize();
+    window.addEventListener("resize", resize);
 
-    const points = [];
+    // 7x7 dot matrices for each character
+    const GLYPHS = {
+      U: [
+        "1000001",
+        "1000001",
+        "1000001",
+        "1000001",
+        "1000001",
+        "1000001",
+        "0111110"
+      ],
+      "+": [
+        "0000000",
+        "0001000",
+        "0001000",
+        "1111111",
+        "0001000",
+        "0001000",
+        "0000000"
+      ],
+      M: [
+        "1000001",
+        "1100011",
+        "1010101",
+        "1001001",
+        "1000001",
+        "1000001",
+        "1000001"
+      ],
+      E: [
+        "1111111",
+        "1000000",
+        "1000000",
+        "1111110",
+        "1000000",
+        "1000000",
+        "1111111"
+      ],
+      "=": [
+        "0000000",
+        "0000000",
+        "1111111",
+        "0000000",
+        "1111111",
+        "0000000",
+        "0000000"
+      ],
+      "♥": [
+        "0110110",
+        "1111111",
+        "1111111",
+        "1111111",
+        "0111110",
+        "0011100",
+        "0001000"
+      ]
+    };
 
-    // 1) قلب الوردة الحلزوني الضيق
-    const CORE_PTS = 1100;
-    for (let i = 0; i < CORE_PTS; i++) {
-      const t = rand(); // 0 = داخل القلب، 1 = بداية الطبقات
-      const theta = t * Math.PI * 7.5 + randNormal(0.18);
-      const r = 0.06 + 0.34 * Math.pow(t, 0.85) + 0.04 * Math.sin(theta * 3.0);
-      const y = 0.35 + 0.95 * (1.0 - Math.abs(t - 0.52) * 1.15) + 0.08 * Math.sin(theta * 2.0) + randNormal(0.02);
-      const x = r * Math.cos(theta);
-      const z = r * Math.sin(theta);
+    const SEQUENCE = ["U", "+", "M", "E", "=", "♥"];
+    const dots = [];
 
-      points.push({ x, y, z, delay: 0.10 + t * 0.20, col: ROSE_CORE, isRose: true });
-    }
-
-    // 2) بتلات الوردة المتداخلة (5 صفوف من البتلات المستديرة والمقوّسة للخارج)
-    const layers = [
-      { count: 750,  petals: 3, baseR: 0.34, spreadR: 0.16, baseY: 0.78, liftY: 0.34, curlOut: 0.12, delay: 0.20 },
-      { count: 950,  petals: 5, baseR: 0.48, spreadR: 0.22, baseY: 0.68, liftY: 0.42, curlOut: 0.22, delay: 0.28 },
-      { count: 1150, petals: 5, baseR: 0.64, spreadR: 0.26, baseY: 0.56, liftY: 0.46, curlOut: 0.34, delay: 0.36 },
-      { count: 1250, petals: 6, baseR: 0.80, spreadR: 0.28, baseY: 0.44, liftY: 0.44, curlOut: 0.48, delay: 0.44 },
-      { count: 1100, petals: 6, baseR: 0.94, spreadR: 0.26, baseY: 0.32, liftY: 0.36, curlOut: 0.62, delay: 0.52 },
-    ];
-
-    layers.forEach((layer, lIdx) => {
-      const phase = lIdx * 0.65;
-      for (let i = 0; i < layer.count; i++) {
-        // u: من 0 (قاعدة البتلة) إلى 1 (حافة البتلة العلوية)
-        // v: من -1 إلى 1 (عرض البتلة الواحدة)
-        const u = Math.pow(rand(), 0.75);
-        const v = randRange(-1, 1);
-        const petalIdx = Math.floor(rand() * layer.petals);
-
-        const petalCenterAngle = phase + (petalIdx / layer.petals) * Math.PI * 2;
-        const petalSpan = (Math.PI * 1.45) / layer.petals;
-
-        // شكل البتلة مستدير من الأعلى ومضغوط قليلاً عند القاعدة
-        const widthFactor = Math.sin(u * Math.PI * 0.82 + 0.18);
-        const angle = petalCenterAngle + v * petalSpan * 0.5 * (0.55 + 0.45 * widthFactor);
-
-        // انحناء البتلة للخارج كلما ارتفعنا نحو الحافة
-        const cupCurve = Math.pow(u, 1.45) * layer.curlOut;
-        const arch = Math.sin(u * Math.PI) * layer.spreadR;
-        const r = layer.baseR * (0.72 + 0.28 * u) + arch * (1.0 - 0.35 * v * v) + cupCurve + randNormal(0.015);
-
-        // ارتفاع البتلة مع هبوط خفيف عند الجوانب لتشكيل كيرف بتلة حقيقي
-        const sideDrop = (v * v) * 0.16 * u;
-        const topRim = Math.sin(u * Math.PI * 0.78) * layer.liftY;
-        const y = layer.baseY + topRim - sideDrop + randNormal(0.015);
-
-        const x = r * Math.cos(angle);
-        const z = r * Math.sin(angle);
-
-        // تدرج اللون: أفتح قرب المركز والقاعدة، وأغمق عند أطراف البتلات
-        const edgeMix = Math.min(1, Math.max(0, u * 0.7 + Math.abs(v) * 0.3));
-        const col = edgeMix < 0.5
-          ? [
-              Math.round(ROSE_CORE[0] * (1 - edgeMix * 2) + ROSE_MID[0] * (edgeMix * 2)),
-              Math.round(ROSE_CORE[1] * (1 - edgeMix * 2) + ROSE_MID[1] * (edgeMix * 2)),
-              Math.round(ROSE_CORE[2] * (1 - edgeMix * 2) + ROSE_MID[2] * (edgeMix * 2)),
-            ]
-          : [
-              Math.round(ROSE_MID[0] * (1 - (edgeMix - 0.5) * 2) + ROSE_EDGE[0] * ((edgeMix - 0.5) * 2)),
-              Math.round(ROSE_MID[1] * (1 - (edgeMix - 0.5) * 2) + ROSE_EDGE[1] * ((edgeMix - 0.5) * 2)),
-              Math.round(ROSE_MID[2] * (1 - (edgeMix - 0.5) * 2) + ROSE_EDGE[2] * ((edgeMix - 0.5) * 2)),
-            ];
-
-        points.push({ x, y, z, delay: layer.delay + u * 0.12, col, isRose: true });
-      }
-    });
-
-    // 3) الساق الأخضر
-    const STEM_PTS = 520;
-    for (let i = 0; i < STEM_PTS; i++) {
-      const t = i / (STEM_PTS - 1);
-      const y = 0.25 - t * 2.55;
-      const x = 0.10 * Math.sin(t * 4.2) + randNormal(0.015);
-      const z = 0.08 * Math.cos(t * 3.5) + randNormal(0.015);
-      points.push({ x, y, z, delay: 0.35 + t * 0.45, col: STEM_COLOR, isRose: false });
-    }
-
-    // 4) الأوراق
-    const leafSpecs = [
-      [-0.04, -0.75, 0.02, -0.78, -0.95, 0.22, 260],
-      [0.04, -1.35, -0.02, 0.82, -1.55, -0.18, 260],
-    ];
-    for (const [sx, sy, sz, ex, ey, ez, cnt] of leafSpecs) {
-      for (let i = 0; i < cnt; i++) {
-        const st = rand();
-        const widthProfile = Math.sin(st * Math.PI);
-        const side = randRange(-0.34, 0.34) * widthProfile;
-        const lx = sx + (ex - sx) * st + randNormal(0.015);
-        const ly = sy + (ey - sy) * st + side * 0.45 + randNormal(0.012);
-        const lz = sz + (ez - sz) * st + side * 0.65 + randNormal(0.015);
-        points.push({ x: lx, y: ly, z: lz, delay: 0.50 + st * 0.35, col: LEAF_COLOR, isRose: false });
-      }
-    }
-
-    // الكلمات والرموز الطافية في الخلفية
-    const tokens = [];
-    for (let i = 0; i < 36; i++) {
-      const isWord = Math.random() < 0.65;
-      const text = isWord
-        ? WORDS[Math.floor(Math.random() * WORDS.length)]
-        : SYMBOLS[Math.floor(Math.random() * SYMBOLS.length)];
-      tokens.push({
-        text,
-        color: isWord ? "rgba(135, 220, 155, 0.65)" : "rgba(175, 115, 165, 0.65)",
-        x: Math.random() * W,
-        y: Math.random() * H,
-        vx: (Math.random() - 0.5) * 40,
-        vy: -8 - Math.random() * 20,
-      });
-    }
-
-    let lastTime = performance.now();
-    let elapsed = 0;
-    let bloom = 0;
-
-    function animate(now) {
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
-      lastTime = now;
-      elapsed += dt;
-      bloom = Math.min(1, bloom + dt * 0.22);
-
-      ctx.fillStyle = "#06060a";
-      ctx.fillRect(0, 0, W, H);
-
-      ctx.font = "15px Consolas, Monaco, monospace";
-      for (const tok of tokens) {
-        tok.x += tok.vx * dt;
-        tok.y += tok.vy * dt;
-        if (tok.x < -100) tok.x = W + 60;
-        if (tok.x > W + 100) tok.x = -60;
-        if (tok.y < -30) tok.y = H + 20;
-        if (tok.y > H + 30) tok.y = -20;
-
-        ctx.fillStyle = tok.color;
-        ctx.fillText(tok.text, tok.x, tok.y);
-      }
-
-      const cx = W * 0.5;
-      const cy = H * 0.55;
-      const scale = Math.min(W / 1200, H / 800);
-
-      const yaw = elapsed * 0.65 + 0.35 * Math.sin(elapsed * 0.8);
-      const tiltX = 0.14; // ميل خفيف من الأعلى لإبراز طبقات البتلات
-      const cosY = Math.cos(yaw);
-      const sinY = Math.sin(yaw);
-      const cosX = Math.cos(tiltX);
-      const sinX = Math.sin(tiltX);
-      const pulse = 1 + 0.025 * Math.sin(elapsed * 2.4) * (bloom >= 1 ? 1 : 0);
-
-      const projected = [];
-      for (let i = 0; i < points.length; i++) {
-        const p = points[i];
-        if (bloom < p.delay * 0.85) continue;
-
-        const localOpen = Math.min(1, Math.max(0, (bloom - p.delay) / 0.45));
-        const openScale = (0.28 + 0.72 * localOpen) * pulse;
-        const openY = (0.24 + 0.76 * localOpen) * pulse;
-
-        const x1 = (p.x * cosY + p.z * sinY) * openScale;
-        const z1 = (-p.x * sinY + p.z * cosY) * openScale;
-        const y1 = p.y * openY;
-
-        const ry = y1 * cosX - z1 * sinX;
-        const rz = y1 * sinX + z1 * cosX;
-        const rx = x1;
-
-        const dz = Math.max(0.25, CAM_Z + rz);
-        const f = (FOV * scale) / dz;
-        const px = cx + rx * f;
-        const py = cy - ry * f;
-
-        if (px >= -20 && px <= W + 20 && py >= -20 && py <= H + 20) {
-          projected.push({ px, py, rz, f, col: p.col, isRose: p.isRose });
+    // Order dots left-to-right, top-to-bottom within each glyph
+    SEQUENCE.forEach((ch, charIdx) => {
+      const grid = GLYPHS[ch];
+      const localPoints = [];
+      for (let r = 0; r < grid.length; r++) {
+        for (let c = 0; c < grid[r].length; c++) {
+          if (grid[r][c] === "1") {
+            localPoints.push({ r, c, charIdx });
+          }
         }
       }
+      localPoints.sort((a, b) => (a.c - b.c) || (a.r - b.r));
+      dots.push(...localPoints);
+    });
 
-      projected.sort((a, b) => b.rz - a.rz);
+    const startTime = performance.now();
+    const dotDelay = 28; // ms between each dot appearing
 
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      for (let i = 0; i < projected.length; i++) {
-        const pt = projected[i];
-        const radius = Math.max(1.05, Math.min(3.5, pt.f * 0.0039));
-        const [r, g, b] = pt.col;
+    function render(now) {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      ctx.fillStyle = "#050507";
+      ctx.fillRect(0, 0, w, h);
 
-        if (pt.isRose) {
-          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.11)`;
-          ctx.beginPath();
-          ctx.arc(pt.px, pt.py, radius * 2.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
+      const totalCols = SEQUENCE.length * 7 + (SEQUENCE.length - 1) * 2;
+      const totalRows = 7;
+      const cellSize = Math.min(w / (totalCols + 4), h / (totalRows + 8), 26);
+      const radius = Math.max(2.2, cellSize * 0.27);
 
-        ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+      const gridWidth = totalCols * cellSize;
+      const gridHeight = totalRows * cellSize;
+      const originX = (w - gridWidth) / 2;
+      const originY = (h - gridHeight) / 2;
+
+      const elapsed = now - startTime;
+
+      dots.forEach((d, idx) => {
+        const appearAt = idx * dotDelay;
+        if (elapsed < appearAt) return;
+
+        const age = (elapsed - appearAt) / 1000;
+        const fadeIn = Math.min(1, age / 0.22);
+
+        const colOffset = d.charIdx * 9;
+        const x = originX + (colOffset + d.c + 0.5) * cellSize;
+        const y = originY + (d.r + 0.5) * cellSize;
+
+        // Soft pink-to-rose gradient across the line + subtle twinkle
+        const progressX = (colOffset + d.c) / totalCols;
+        const twinkle = 0.85 + 0.15 * Math.sin(now * 0.005 + idx * 0.6);
+        const hue = 335 + progressX * 20; // soft pink to rose
+        const lightness = d.charIdx === SEQUENCE.length - 1 ? 64 : 86;
+
+        ctx.save();
+        ctx.globalAlpha = fadeIn * twinkle;
+        ctx.shadowColor = `hsla(${hue}, 95%, 65%, 0.85)`;
+        ctx.shadowBlur = cellSize * 0.7;
+        ctx.fillStyle = `hsl(${hue}, 92%, ${lightness}%)`;
         ctx.beginPath();
-        ctx.arc(pt.px, pt.py, radius, 0, Math.PI * 2);
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
         ctx.fill();
-      }
-      ctx.restore();
+        ctx.restore();
+      });
 
-      requestAnimationFrame(animate);
+      requestAnimationFrame(render);
     }
 
-    requestAnimationFrame(animate);
+    requestAnimationFrame(render);
   </script>
 </body>
 </html>
