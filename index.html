@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DiamondArt Style ASCII Lily</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #030106;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <script>
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d");
+
+    // رموز دقيقة جداً زي اللي في الفيديو
+    const CHARS = " .`:-~=+*x#%@";
+    const CELL = 5; // صغّرنا الخلية عشان التفاصيل تبقى ناعمة
+    let w, h, cols, rows;
+
+    function resize() {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+      cols = Math.ceil(w / CELL);
+      rows = Math.ceil(h / CELL);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    function smoothstep(e0, e1, x) {
+      const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+      return t * t * (3 - 2 * t);
+    }
+
+    function mixColor(c1, c2, t) {
+      return [
+        c1[0] + (c2[0] - c1[0]) * t,
+        c1[1] + (c2[1] - c1[1]) * t,
+        c1[2] + (c2[2] - c1[2]) * t
+      ];
+    }
+
+    function rotY(p, a) {
+      const c = Math.cos(a), s = Math.sin(a);
+      return [p[0] * c + p[2] * s, p[1], -p[0] * s + p[2] * c];
+    }
+
+    function rotX(p, a) {
+      const c = Math.cos(a), s = Math.sin(a);
+      return [p[0], p[1] * c - p[2] * s, p[1] * s + p[2] * c];
+    }
+
+    function rotZ(p, a) {
+      const c = Math.cos(a), s = Math.sin(a);
+      return [p[0] * c - p[1] * s, p[0] * s + p[1] * c, p[2]];
+    }
+
+    // ألوان الفيديو الأصلية (قلب أبيض، وسط وردي، حافة ماجنتا، ورق أخضر)
+    const COL_THROAT = [255, 245, 255];
+    const COL_MID    = [245, 115, 195];
+    const COL_RIM    = [255, 65, 160];
+    const COL_STEM   = [85, 195, 110];
+    const COL_LEAF   = [110, 225, 130];
+    const COL_SPARK  = [255, 255, 235];
+
+    // توليد نقاط الزهرة الواحدة مع تلوين العروق والحواف
+    function buildLilyPoints(bloom, phase) {
+      const pts = [];
+      const petals = 6;
+
+      for (let i = 0; i < petals; i++) {
+        const phi = (i / petals) * Math.PI * 2 + (i % 2 ? 0.16 : 0);
+        const layer = i % 2 === 0 ? 1.0 : 0.88;
+
+        for (let u = 0; u <= 1; u += 0.032) {
+          for (let v = -1; v <= 1; v += 0.085) {
+            // انحناء البتلة للخارج زي الزنبق الحقيقي
+            const spread = (0.35 + 0.95 * bloom) * layer;
+            const len = Math.pow(u, 0.85) * 1.45 * layer;
+            const curl = -0.28 * Math.pow(u, 2.8) * bloom;
+            const radial = len * Math.sin(spread * (0.4 + 0.85 * u));
+            const height = len * Math.cos(spread * (0.28 + 0.55 * u)) + curl;
+
+            const width = 0.42 * Math.sin(Math.PI * Math.pow(u, 0.72)) * (1 - 0.18 * u);
+            const across = v * width;
+
+            const x = radial * Math.cos(phi) - across * Math.sin(phi);
+            const z = radial * Math.sin(phi) + across * Math.cos(phi);
+            const y = height;
+
+            // تظليل وعروق البتلة (مقتبس من معادلة الفيديو)
+            const throat = smoothstep(0.38, 0.0, u);
+            const rim = Math.max(smoothstep(0.86, 1.0, u), smoothstep(0.75, 1.0, Math.abs(v)));
+            const vein = (0.5 + 0.5 * Math.cos(Math.PI * v * 9.0)) * smoothstep(0.05, 0.25, u) * smoothstep(0.95, 0.7, u);
+
+            let c = mixColor(COL_MID, COL_THROAT, throat);
+            c = mixColor(c, COL_RIM, rim * 0.75);
+
+            const light = 0.65 + 0.5 * vein + 0.4 * throat + 0.35 * rim;
+            pts.push({
+              x, y, z,
+              r: Math.min(255, c[0] * light),
+              g: Math.min(255, c[1] * light),
+              b: Math.min(255, c[2] * light),
+              lum: Math.min(1, 0.42 + 0.4 * vein + 0.35 * throat + 0.25 * rim)
+            });
+          }
+        }
+      }
+
+      // الأسدية المضيئة في قلب الزهرة
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2 + 0.35 + phase * 0.05;
+        for (let t = 0; t <= 1; t += 0.08) {
+          const r = 0.18 * Math.pow(t, 1.2) * (0.45 + 0.55 * bloom);
+          const isTip = t > 0.88;
+          pts.push({
+            x: Math.cos(ang) * r,
+            y: 0.62 * t,
+            z: Math.sin(ang) * r,
+            r: isTip ? 255 : 255,
+            g: isTip ? 225 : 240,
+            b: isTip ? 140 : 210,
+            lum: isTip ? 1.0 : 0.8
+          });
+        }
+      }
+
+      return pts;
+    }
+
+    // توليد السيقان والأوراق الخضراء الطويلة (زي اللي بتملأ أسفل الشاشة في الفيديو)
+    function buildGreenery(t) {
+      const pts = [];
+      const stems = [
+        { ox: 0.0, lean: 0.04, h: 1.9 },
+        { ox: -0.78, lean: -0.22, h: 1.65 },
+        { ox: 0.82, lean: 0.24, h: 1.75 }
+      ];
+
+      for (const s of stems) {
+        for (let k = 0; k <= 1; k += 0.015) {
+          const y = -1.65 + k * s.h;
+          const x = s.ox + s.lean * Math.pow(k, 1.2) + Math.sin(t * 0.7 + k * 2) * 0.03;
+          const z = Math.cos(k * 3) * 0.04;
+          for (let thick = -1; thick <= 1; thick += 0.5) {
+            pts.push({
+              x: x + thick * 0.025,
+              y, z,
+              r: COL_STEM[0] * (0.7 + 0.3 * k),
+              g: COL_STEM[1] * (0.7 + 0.3 * k),
+              b: COL_STEM[2] * (0.7 + 0.3 * k),
+              lum: 0.55 + 0.25 * k
+            });
+          }
+        }
+      }
+
+      // أوراق طويلة منحنية
+      for (let i = 0; i < 8; i++) {
+        const side = i % 2 === 0 ? 1 : -1;
+        const baseX = (i - 3.5) * 0.14;
+        const curve = (0.35 + (i % 3) * 0.28) * side;
+        for (let u = 0; u <= 1; u += 0.025) {
+          const width = 0.13 * Math.sin(Math.PI * Math.pow(u, 0.7));
+          for (let v = -1; v <= 1; v += 0.35) {
+            const x = baseX + curve * Math.pow(u, 1.35) + v * width * 0.35;
+            const y = -1.65 + u * (1.2 + (i % 3) * 0.32) - 0.12 * u * u;
+            const z = v * width + Math.sin(u * 3 + i) * 0.12;
+            const light = 0.55 + 0.45 * (1 - Math.abs(v)) * u;
+            pts.push({
+              x, y, z,
+              r: COL_LEAF[0] * light,
+              g: COL_LEAF[1] * light,
+              b: COL_LEAF[2] * light,
+              lum: 0.4 + 0.45 * light
+            });
+          }
+        }
+      }
+
+      return pts;
+    }
+
+    // شرارات بيضاء متطايرة حوالين الزهرة
+    const sparks = Array.from({ length: 55 }, () => ({
+      x: (Math.random() - 0.5) * 3.0,
+      y: (Math.random() - 0.5) * 2.6,
+      z: (Math.random() - 0.5) * 1.4,
+      speed: 0.2 + Math.random() * 0.5,
+      phase: Math.random() * Math.PI * 2
+    }));
+
+    function drawSmoke(t) {
+      // تموجات دخانية خفيفة على خلفية سوداء زي الفيديو
+      const grad = ctx.createRadialGradient(w * 0.5, h * 0.48, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.65);
+      grad.addColorStop(0, "rgba(75, 22, 58, 0.85)");
+      grad.addColorStop(0.55, "rgba(22, 8, 28, 0.95)");
+      grad.addColorStop(1, "rgba(3, 1, 6, 1)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      for (let i = 0; i < 4; i++) {
+        const cx = w * (0.5 + 0.18 * Math.sin(t * 0.35 + i * 1.6));
+        const cy = h * (0.48 + 0.12 * Math.cos(t * 0.28 + i * 2.1));
+        const rad = Math.min(w, h) * (0.38 + 0.1 * Math.sin(t * 0.5 + i));
+        const g = ctx.createRadialGradient(cx, cy, 10, cx, cy, rad);
+        g.addColorStop(0, "rgba(180, 95, 145, 0.12)");
+        g.addColorStop(0.6, "rgba(110, 45, 90, 0.06)");
+        g.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function frame(ms) {
+      const t = ms * 0.001;
+      const bloom = 0.55 + 0.45 * Math.sin(t * 0.7 - 0.4);
+
+      drawSmoke(t);
+
+      const gridR = new Float32Array(cols * rows);
+      const gridG = new Float32Array(cols * rows);
+      const gridB = new Float32Array(cols * rows);
+      const gridL = new Float32Array(cols * rows);
+      const gridZ = new Float32Array(cols * rows).fill(-999);
+
+      const camDist = 3.9;
+      const fov = Math.min(w, h) * 0.85;
+
+      function plotPoint(wx, wy, wz, r, g, b, lum) {
+        const denom = camDist - wz;
+        if (denom <= 0.3) return;
+        const sx = w * 0.5 + (wx / denom) * fov;
+        const sy = h * 0.52 - (wy / denom) * fov;
+        const c = Math.floor(sx / CELL);
+        const rr = Math.floor(sy / CELL);
+        if (c < 0 || c >= cols || rr < 0 || rr >= rows) return;
+
+        const idx = rr * cols + c;
+        if (wz > gridZ[idx]) {
+          gridZ[idx] = wz;
+          gridR[idx] = r;
+          gridG[idx] = g;
+          gridB[idx] = b;
+          gridL[idx] = lum;
+        }
+      }
+
+      // رسم السيقان والأوراق
+      const greenery = buildGreenery(t);
+      for (const p of greenery) {
+        let v = rotY([p.x, p.y, p.z], Math.sin(t * 0.35) * 0.14);
+        plotPoint(v[0], v[1], v[2], p.r, p.g, p.b, p.lum);
+      }
+
+      // 3 زهرات متجمعة بنفس توزيع الفيديو
+      const lilies = [
+        { ox: 0.0,  oy: 0.25, oz: 0.15, s: 1.0,  rx: 0.58, ry: t * 0.22,        rz: 0.0 },
+        { ox: -0.9, oy: -0.05, oz: -0.1, s: 0.72, rx: 0.65, ry: -t * 0.18 + 0.9, rz: -0.25 },
+        { ox: 0.92, oy: 0.08, oz: -0.12, s: 0.78, rx: 0.62, ry: t * 0.2 + 1.8,   rz: 0.22 }
+      ];
+
+      for (const lily of lilies) {
+        const pts = buildLilyPoints(bloom, t);
+        for (const p of pts) {
+          let v = [p.x * lily.s, p.y * lily.s, p.z * lily.s];
+          v = rotX(v, lily.rx + Math.sin(t * 0.5) * 0.06);
+          v = rotY(v, lily.ry);
+          v = rotZ(v, lily.rz);
+          plotPoint(v[0] + lily.ox, v[1] + lily.oy, v[2] + lily.oz, p.r, p.g, p.b, p.lum);
+        }
+      }
+
+      // شرارات بيضاء متطايرة
+      for (const sp of sparks) {
+        const sy = sp.y + Math.sin(t * sp.speed + sp.phase) * 0.18;
+        const lum = 0.5 + 0.5 * Math.sin(t * 3.0 + sp.phase);
+        if (lum > 0.35) {
+          plotPoint(sp.x, sy, sp.z, COL_SPARK[0], COL_SPARK[1], COL_SPARK[2], lum);
+        }
+      }
+
+      // طباعة رموز الـ ASCII بألوانها الدقيقة
+      ctx.save();
+      ctx.font = `bold ${CELL + 1}px monospace`;
+      ctx.textBaseline = "top";
+      ctx.globalCompositeOperation = "lighter";
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const idx = r * cols + c;
+          const lum = gridL[idx];
+          if (lum < 0.08) continue;
+
+          const ch = CHARS[Math.min(CHARS.length - 1, Math.floor(lum * CHARS.length))];
+          ctx.fillStyle = `rgb(${Math.round(gridR[idx])}, ${Math.round(gridG[idx])}, ${Math.round(gridB[idx])})`;
+          ctx.fillText(ch, c * CELL, r * CELL);
+        }
+      }
+      ctx.restore();
+
+      requestAnimationFrame(frame);
+    }
+
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
